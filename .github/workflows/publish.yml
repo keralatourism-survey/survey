@@ -1,0 +1,39 @@
+# Every change to main is tested, built and published to the live site (gh-pages branch).
+name: Publish site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run pages
+        env:
+          # Both values are public: every visitor's browser receives them.
+          SUPABASE_URL: https://vkunxgisfiejrukmuoyg.supabase.co
+          SUPABASE_KEY: sb_publishable_0bf7RU3-gnuGoPw2MvqqQg_31S3GwBh
+      - name: Publish to gh-pages
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git worktree add ../live FETCH_HEAD
+          cd ../live
+          git rm -rq .
+          cp -r "$GITHUB_WORKSPACE/site/." .
+          echo "Live site for the survey portal. Published from main automatically." > README.md
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Publish $GITHUB_SHA"
+          git push origin HEAD:gh-pages

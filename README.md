@@ -34,11 +34,11 @@ GitHub Pages serves the site. Supabase handles staff sign-in and stores surveys 
 
 1. Apply `supabase/migrations`, then deploy the `portal` Edge Function from `supabase/functions/portal` with JWT verification off. The function checks staff itself, and visitors have no account.
 2. In Supabase, open Authentication and add a user for each staff member. Then give that user access by adding their id to `portal.admins`. An account that is not in that table cannot open the portal.
-3. Build the site with the project's address and publishable key, and publish `site/` to the `gh-pages` branch:
+3. Put the project's address and publishable key in `.github/workflows/publish.yml`. Every change to `main` is then tested, built and published to the `gh-pages` branch. To build the site by hand:
 
        SUPABASE_URL=https://xxxx.supabase.co SUPABASE_KEY=sb_publishable_... npm run pages
 
-The allowed site address is set in `supabase/functions/portal/index.ts`. Change it if the site moves to another domain. After editing `public/core.js`, copy it to `supabase/functions/portal/core.js` and deploy the function again.
+The allowed site address is set in `supabase/functions/portal/index.ts`. Change it if the site moves to another domain. After editing `public/core.js`, copy it to `supabase/functions/portal/core.js` and deploy the function again. The Edge Function is not published automatically.
 
 Supabase pauses free projects that go unused, which takes the survey offline. Use a paid plan, or check on it, while a survey is running. Export responses regularly as a backup.
 
