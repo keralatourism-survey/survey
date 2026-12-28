@@ -3379,7 +3379,7 @@ const SurveyForm = (() => {
     app.innerHTML = `<div class="shell"><aside class="side"><a href="#/" class="brand"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"></a>
       <p class="cap">Survey portal</p><nav>${nav.map(([h, l, i]) => `<a href="#/${h}" ${h === active ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
       <div class="me"><b>KT</b><div><strong>Administrator</strong><small>${demo ? 'Sample data' : esc(cloud && UI.session()?.email || 'Kerala Tourism')}</small></div>${embedded ? '' : `<button class="ibtn" data-a="logout" title="Sign out" aria-label="Sign out">${icon('out')}</button>`}</div></aside>
-      <main class="main">${embedded ? '<p class="note">Preview with made-up sample responses. Changes last until you reload.</p>' : ''}<header class="bar"><div class="crumbs"><a href="#/">Workspace</a>${crumbs.map((c, i) => icon('chev', 14) + (c[1] ? `<a href="${c[1]}">${esc(c[0])}</a>` : `<b>${esc(c[0])}</b>`)).join('')}</div><div class="row">${actions ?? `<button class="btn" data-a="new">${icon('plus')}New survey</button>`}</div></header>${body}</main></div>`;
+      <main class="main">${embedded ? '<p class="note">Preview with made-up sample responses. Changes last until you reload.</p>' : ''}<header class="bar"><div class="crumbs"><a href="#/">Workspace</a>${crumbs.map((c, i) => icon('chev', 14) + (c[1] ? `<a href="${c[1]}">${esc(c[0])}</a>` : `<b>${esc(c[0])}</b>`)).join('')}</div><div class="row">${actions ?? `<a class="btn ghost" href="#/import">${icon('up2')}Upload document</a><button class="btn" data-a="new">${icon('plus')}New survey</button>`}</div></header>${body}</main></div>`;
   }
   const banner = (h, p, extra = '') => `<section class="ban">${scene()}<div><h1>${esc(h)}</h1><p>${esc(p)}</p>${extra}</div></section>`;
   const stat = (i, c, l, v, sub = '') => `<div class="card stat"><span class="chip ${c}">${icon(i, 20)}</span><div><p>${l}</p><strong>${v}</strong>${sub ? `<small>${sub}</small>` : ''}</div></div>`;
@@ -3444,7 +3444,7 @@ const SurveyForm = (() => {
       frame('', [['Overview']], banner('Survey overview', 'Track survey activity and see how visitors are responding.') + totals() + activity() + `<section class="card"><div class="pad nb">${tools()}</div><div id="tb">${table()}</div></section>`);
       line($('#line'), list.flatMap(s => s.times), V.days);
     },
-    surveys() { frame('surveys', [['Surveys']], banner('Surveys', 'Find surveys, review their status, or create a draft.') + `<section class="card pad">${tools(true)}</section><div id="tb">${surveysBody()}</div>`, `<a class="btn ghost" href="#/import">${icon('up2')}Upload document</a><button class="btn" data-a="new">${icon('plus')}New survey</button>`); },
+    surveys() { frame('surveys', [['Surveys']], banner('Surveys', 'Find surveys, review their status, or create a draft.') + `<section class="card pad">${tools(true)}</section><div id="tb">${surveysBody()}</div>`); },
     analytics() {
       const f = list.filter(s => s.status !== 'draft');
       frame('analytics', [['Analytics']], banner('Analytics', 'See how response activity changes over time, then open a survey for its full results.') + totals() + activity() +
