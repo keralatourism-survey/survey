@@ -1,0 +1,41 @@
+# Kerala Tourism survey portal
+
+Create surveys, collect responses by link or QR code, and analyse each survey. Needs Node 22.13 or newer. There are no packages to install.
+
+## Run it
+
+Real portal. It starts with the International Visitor Survey as a draft and no responses:
+
+    ADMIN_PASSWORD='choose-a-long-password' npm start
+
+Demo with made-up sample responses, in its own separate database:
+
+    ADMIN_PASSWORD='demo' npm run demo
+
+Then open http://localhost:3000. If no `ADMIN_PASSWORD` is set, a password is created on first start and printed once.
+
+`preview.html` opens in any browser without a server. It uses sample data and saves nothing. Rebuild it with `npm run preview`.
+
+## Put it on a server
+
+1. Copy this folder to the server and run `npm start` under a process manager (systemd or pm2).
+2. Put nginx or another web server in front with an HTTPS certificate. Set `HTTPS=1` and `TRUST_PROXY=1`, and have the proxy set `X-Forwarded-For`.
+3. Back up the `data` folder. It holds every survey and response, including names and emails.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `PORT`, `HOST` | Where it listens | `3000`, `127.0.0.1` |
+| `DATA_DIR` | Database folder | `./data` |
+| `ADMIN_PASSWORD` | Admin password. Changing it signs everyone out | created on first start |
+
+## Files
+
+- `public/core.js`: question types, answer checks and all analytics maths, shared by server and browser
+- `public/templates.js`: the Department's questionnaire and the sample data
+- `public/admin.js`: overview, surveys, builder and analytics
+- `public/form.js`: the form visitors fill in
+- `server.js`: sign-in, API and SQLite storage
+
+Run the tests with `npm test`.
+
+Third-party: Figtree font (SIL Open Font License) and qrcode-generator (MIT).

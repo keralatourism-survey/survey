@@ -1,0 +1,13 @@
+{
+  "name": "kerala-survey-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Survey builder and analytics portal for Kerala Tourism",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "demo": "node --disable-warning=ExperimentalWarning server.js --demo",
+    "test": "node --test",
+    "preview": "node scripts/build-preview.js"
+  }
+}
