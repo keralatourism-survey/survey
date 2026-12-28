@@ -29,3 +29,7 @@ test('conditions cannot point forward, and unknown types are refused', () => {
   assert.equal(C.normalise({ questions: [{ id: 'a', type: 'text', title: 'x', showIf: { q: 'b', o: 'y' } }, { id: 'b', type: 'single', title: 'y', options: [{ id: 'y', label: 'Y' }] }] }).questions[0].showIf, undefined);
   assert.throws(() => C.normalise({ questions: [{ type: 'constructor' }] }), /Unknown/);
 });
+test('the Edge Function uses the same rules as the portal', () => {
+  const read = f => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', f), 'utf8');
+  assert.equal(read('supabase/functions/portal/core.js'), read('public/core.js'), 'run: cp public/core.js supabase/functions/portal/core.js');
+});

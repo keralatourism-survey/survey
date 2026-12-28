@@ -8,6 +8,7 @@
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "demo": "node --disable-warning=ExperimentalWarning server.js --demo",
     "test": "node --test",
-    "preview": "node scripts/build-preview.js"
+    "preview": "node scripts/build-preview.js",
+    "pages": "node scripts/build-pages.js"
   }
 }
