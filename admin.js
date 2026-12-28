@@ -40,7 +40,7 @@
 
   /* ---------- frame ---------- */
   function frame(active, crumbs, body, actions) {
-    const nav = [['', 'Overview', 'grid'], ['surveys', 'Surveys', 'clip'], ['analytics', 'Analytics', 'chart']];
+    const nav = [['', 'Overview', 'grid'], ['surveys', 'Surveys', 'clip'], ['analytics', 'Analytics', 'chart'], ['qr', 'QR codes', 'qr']];
     app.innerHTML = `<div class="shell"><aside class="side"><a href="#/" class="brand"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"></a>
       <p class="cap">Survey portal</p><nav>${nav.map(([h, l, i]) => `<a href="#/${h}" ${h === active ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
       <div class="me"><b>KT</b><div><strong>Administrator</strong><small>${demo ? 'Sample data' : esc(cloud && UI.session()?.email || 'Kerala Tourism')}</small></div>${embedded ? '' : `<button class="ibtn" data-a="logout" title="Sign out" aria-label="Sign out">${icon('out')}</button>`}</div></aside>
@@ -119,19 +119,74 @@
   };
 
   /* ---------- share ---------- */
-  function qr(text) {
-    try { const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`; return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 8} ${n + 8}" width="220" height="220" shape-rendering="crispEdges" role="img" aria-label="QR code for the survey link"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path fill="#063a2d" d="${d}"/></svg>`; } catch { return ''; }
+  const linkTo = (id, place, by) => {
+    const p = new URLSearchParams(); if (place) p.set('p', place); if (by?.trim()) p.set('by', by.trim());
+    const tail = `/s/${id}${[...p].length ? '?' + p : ''}`;
+    return { tail, url: embedded ? 'https://survey.example.org' + tail : cloud ? location.href.split('#')[0].replace(/[^/]*$/, '') + `s.html?${new URLSearchParams([['id', id], ...p])}` : location.origin + tail };
+  };
+  const INKS = [['#063a2d', 'Green'], ['#111111', 'Black'], ['#0b3f6b', 'Blue'], ['#7a2a12', 'Red']]; // dark enough for any scanner
+  let mark64 = null; // the logo, embedded so downloads work on their own
+  const loadMark = () => mark64 ? Promise.resolve() : new Promise(ok => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); mark64 = c.toDataURL('image/jpeg', .95); ok(); }; i.onerror = () => ok(); i.src = logo(); });
+  function wrap(text, size, weight, max) {
+    const c = document.createElement('canvas').getContext('2d'), out = []; c.font = `${weight} ${size}px Arial, sans-serif`;
+    let l = ''; for (const w of text.trim().split(/\s+/)) { const n = l ? l + ' ' + w : w; if (l && c.measureText(n).width > max) { out.push(l); l = w; } else l = n; } if (l) out.push(l); return out.slice(0, 4);
   }
+  function qr(text, { ink = INKS[0][0], mark = false, title = '', sub = '' } = {}) {
+    let q; try { q = qrcode(0, mark ? 'H' : 'M'); q.addData(unescape(encodeURIComponent(text))); q.make(); } catch { return null; }
+    const n = q.getModuleCount(), W = 1000, u = W / (n + 8), a = title ? wrap(title, 58, 700, 860) : [], b = sub ? wrap(sub, 40, 400, 860) : [], top = a.length ? 40 + a.length * 68 : 0, H = Math.round(top + W + (b.length ? b.length * 50 + 10 : 0));
+    let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) { let k = 1; while (x + k < n && q.isDark(y, x + k)) k++; d += `M${x + 4} ${y + 4}h${k}v1h-${k}z`; x += k; }
+    const line = (l, y, s, w) => `<text x="${W / 2}" y="${y}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${s}" font-weight="${w}" fill="${ink}">${esc(l)}</text>`, lw = 190, lh = lw * 190 / 248, cy = top + W / 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="QR code"><rect width="${W}" height="${H}" fill="#fff"/>${a.map((l, i) => line(l, 88 + i * 68, 58, 700)).join('')}<path shape-rendering="crispEdges" transform="translate(0 ${top}) scale(${u})" fill="${ink}" d="${d}"/>${mark && mark64 ? `<rect x="${W / 2 - lw / 2 - 14}" y="${cy - lh / 2 - 14}" width="${lw + 28}" height="${lh + 28}" rx="18" fill="#fff"/><image x="${W / 2 - lw / 2}" y="${cy - lh / 2}" width="${lw}" height="${lh}" href="${mark64}"/>` : ''}${b.map((l, i) => line(l, top + W + 14 + i * 50, 40, 400)).join('')}</svg>`;
+    return { svg, W, H };
+  }
+  async function copy(text, field) { try { await navigator.clipboard.writeText(text); toast('Link copied.'); } catch { field?.select(); toast('Press Ctrl+C or Cmd+C to copy the link.'); } }
+
+  /* ---------- QR code generator ---------- */
+  const Q = { src: 'survey', id: '', s: null, p: '', by: '', url: '', title: 'Scan to share your feedback', place: true, mark: true, ink: INKS[0][0] };
+  function qrTarget(p = Q.p) {
+    if (Q.src === 'survey') return Q.s ? { url: linkTo(Q.s.id, p, Q.by).url, sub: Q.place ? Q.s.points.find(x => x.id === p)?.label || '' : '', name: fname(Q.s) + (p ? '-' + fname({ title: Q.s.points.find(x => x.id === p)?.label || p }) : '') } : { err: 'Choose a survey to make its QR code.' };
+    let t = Q.url.trim(); if (!t) return { err: 'Type or paste a web address to make its QR code.' };
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) t = 'https://' + t;
+    try { const u = new URL(t); if (!/^https?:$/.test(u.protocol) || !/\.|^localhost$/.test(u.hostname)) throw 0; return { url: u.href, sub: '', name: fname({ title: u.hostname }) }; } catch { return { err: 'That does not look like a web address. Try something like www.keralatourism.org.' }; }
+  }
+  const qrMake = t => qr(t.url, { ink: Q.ink, mark: Q.mark, title: Q.title, sub: t.sub });
+  async function qrPage(id) {
+    if (id && list.some(s => s.id === id)) { Q.src = 'survey'; Q.id = id; }
+    if (!list.some(s => s.id === Q.id)) { Q.id = (list.find(s => s.status === 'active') || list[0])?.id || ''; Q.p = ''; }
+    Q.s = Q.id ? await api('get', Q.id) : null; if (!Q.s?.points.some(p => p.id === Q.p)) Q.p = ''; await loadMark(); here = 'qr';
+    const s = Q.s, sv = Q.src === 'survey';
+    frame('qr', [['QR codes']], banner('QR codes', 'Make a code for a survey, a collection point or any web address.') + `<div class="qrg"><section class="card pad" id="qf"><h2>What should it open?</h2><div class="seg wide"><button data-a="qsrc" data-v="survey" aria-pressed="${sv}">A survey</button><button data-a="qsrc" data-v="link" aria-pressed="${!sv}">Any web address</button></div>
+      ${sv ? (list.length ? `<label class="fl">Survey${sel('q-id', list.map(x => [x.id, `${x.title} (${STATUS[x.status].toLowerCase()})`]), Q.id, 'Survey')}</label>${s.status === 'active' ? '' : `<p class="note qn">${s.status === 'draft' ? 'This survey is still a draft. Publish it before visitors scan this code.' : 'This survey is closed, so visitors who scan this code cannot respond.'}</p>`}<div class="g2"><label class="fl">Collection point${sel('q-p', [['', 'Not specified'], ...s.points.map(p => [p.id, p.label])], Q.p, 'Collection point')}</label><label class="fl">Interviewer name (optional)<input class="inp" id="q-by" maxlength="80" value="${esc(Q.by)}"></label></div>` : '<p class="muted qn">You have no surveys yet. Create one first, or use any web address.</p>') : `<label class="fl">Web address<input class="inp" id="q-url" type="url" inputmode="url" maxlength="1000" placeholder="www.keralatourism.org" value="${esc(Q.url)}"></label>`}
+      <h2 class="qh2">How should it look?</h2><label class="fl">Text above the code<input class="inp" id="q-title" maxlength="90" placeholder="Leave empty for the code alone" value="${esc(Q.title)}"></label><p class="fl">Colour</p><div class="inks" role="group" aria-label="Colour">${INKS.map(([c, n]) => `<button data-a="qink" data-v="${c}" aria-pressed="${Q.ink === c}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>
+      <div class="togs"><label class="tog"><input type="checkbox" id="q-mark" ${Q.mark ? 'checked' : ''}><i></i>Kerala Tourism logo in the middle</label>${sv && s?.points.length ? `<label class="tog"><input type="checkbox" id="q-place" ${Q.place ? 'checked' : ''}><i></i>Show the collection point name</label>` : ''}</div></section>
+      <section class="card pad qout"><div id="qv" aria-live="polite"></div><div class="row" id="qb"><button class="btn" data-a="qpng">${icon('down2')}Download PNG</button><button class="btn ghost" data-a="qsvg">${icon('down2')}Download SVG</button><button class="btn ghost" data-a="qprint">${icon('print')}Print</button><button class="btn ghost" data-a="qcopy">${icon('copy')}Copy link</button></div>${sv && s?.points.length > 1 ? `<button class="lnk" data-a="qall">${icon('print', 16)}Print one page for each of the ${s.points.length} collection points</button>` : ''}<p class="muted sm">Use PNG for documents and social media, and SVG for large prints. Scan the code with your phone before you print many copies.</p></section></div>`);
+    qrDraw();
+  }
+  function qrDraw() {
+    const t = qrTarget(), r = t.url && qrMake(t);
+    $('#qv').innerHTML = r ? `<div class="qimg">${r.svg}</div><p class="qlink">${esc(t.url)}</p>` : `<div class="qnone">${icon('qr', 44)}<p>${esc(t.err || 'That address is too long for a QR code.')}</p></div>`;
+    $$('#qb button').forEach(b => { b.disabled = !r; });
+  }
+  async function qrPng() {
+    const t = qrTarget(), r = qrMake(t), i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg); await i.decode();
+    const c = document.createElement('canvas'); c.width = r.W * 2; c.height = r.H * 2; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+    c.toBlob(b => download(t.name + '-qr.png', b, 'image/png'), 'image/png');
+  }
+  function qrPrint(targets) {
+    const p = document.createElement('div'); p.id = 'qpr'; p.innerHTML = targets.map(t => `<div>${qrMake(t).svg}</div>`).join(''); document.body.append(p); document.body.classList.add('qp');
+    try { window.print(); } finally { document.body.classList.remove('qp'); p.remove(); }
+  }
+
   async function share(id) {
     const s = await api('get', id);
-    const d = modal(`<h2>Share survey</h2><p class="muted">${esc(s.title)}</p><div class="share"><div><label class="fl">Collection point${sel('shp', [['', 'Not specified'], ...s.points.map(p => [p.id, p.label])], '', 'Collection point')}</label><label class="fl">Interviewer name (optional)<input class="inp" id="shb" maxlength="80" placeholder="For staff-run interviews"></label><p class="muted sm">Each point and interviewer gets its own link, so analytics can tell them apart. Interviewer links offer “Start next visitor” after each response.</p><label class="fl">Survey link<input class="inp" id="shl" readonly></label><div class="row"><button class="btn" data-c>${icon('copy')}Copy link</button><a class="btn ghost" target="_blank" rel="noopener" data-o>Open form</a></div>${embedded ? '<p class="note">This is a preview, so the link and QR code only work once the portal is on your server.</p>' : ''}</div><div class="qr"><div id="shq"></div><button class="btn soft" data-q>Download QR</button></div></div>`, 'wide');
+    const d = modal(`<h2>Share survey</h2><p class="muted">${esc(s.title)}</p><div class="share"><div><label class="fl">Collection point${sel('shp', [['', 'Not specified'], ...s.points.map(p => [p.id, p.label])], '', 'Collection point')}</label><label class="fl">Interviewer name (optional)<input class="inp" id="shb" maxlength="80" placeholder="For staff-run interviews"></label><p class="muted sm">Each point and interviewer gets its own link, so analytics can tell them apart. Interviewer links offer “Start next visitor” after each response.</p><label class="fl">Survey link<input class="inp" id="shl" readonly></label><div class="row"><button class="btn" data-c>${icon('copy')}Copy link</button><a class="btn ghost" target="_blank" rel="noopener" data-o>Open form</a></div>${embedded ? '<p class="note">This is a preview, so the link and QR code only work once the portal is on your server.</p>' : ''}</div><div class="qr"><div id="shq"></div><button class="btn soft" data-q>Download QR</button><button class="lnk" data-more>Add a logo, text or colour</button></div></div>`, 'wide');
     const up = () => {
-      const p = new URLSearchParams(); if ($('#shp', d).value) p.set('p', $('#shp', d).value); if ($('#shb', d).value.trim()) p.set('by', $('#shb', d).value.trim());
-      const tail = `/s/${s.id}${[...p].length ? '?' + p : ''}`, u = embedded ? 'https://survey.example.org' + tail : cloud ? location.href.split('#')[0].replace(/[^/]*$/, '') + `s.html?${new URLSearchParams([['id', s.id], ...p])}` : location.origin + tail;
-      $('#shl', d).value = u; $('#shq', d).innerHTML = qr(u); const o = $('[data-o]', d); o.href = embedded ? '#' + tail : u; if (embedded) { o.removeAttribute('target'); o.onclick = () => d.close(); }
+      const { tail, url: u } = linkTo(s.id, $('#shp', d).value, $('#shb', d).value);
+      $('#shl', d).value = u; $('#shq', d).innerHTML = qr(u)?.svg || ''; const o = $('[data-o]', d); o.href = embedded ? '#' + tail : u; if (embedded) { o.removeAttribute('target'); o.onclick = () => d.close(); }
     };
     d.oninput = d.onchange = e => { if (e.target.id !== 'shl') up(); }; up();
-    $('[data-c]', d).onclick = async () => { try { await navigator.clipboard.writeText($('#shl', d).value); toast('Link copied.'); } catch { $('#shl', d).select(); toast('Press Ctrl+C or Cmd+C to copy the link.'); } };
+    $('[data-c]', d).onclick = () => copy($('#shl', d).value, $('#shl', d));
+    $('[data-more]', d).onclick = () => { Object.assign(Q, { p: $('#shp', d).value, by: $('#shb', d).value }); Q.id = s.id; d.close(); location.hash = '#/qr/' + s.id; };
     $('[data-q]', d).onclick = () => download(fname(s) + '-qr.svg', $('#shq', d).innerHTML, 'image/svg+xml');
   }
   const reload = async () => { list = await api('list'); };
@@ -325,6 +380,7 @@
 
   /* ---------- events ---------- */
   const acts = {
+    qsrc: t => { Q.src = t.dataset.v; route(true); }, qink: t => { Q.ink = t.dataset.v; $$('.inks button').forEach(b => b.setAttribute('aria-pressed', b === t)); qrDraw(); }, qpng: qrPng, qsvg: () => { const t = qrTarget(); download(t.name + '-qr.svg', qrMake(t).svg, 'image/svg+xml'); }, qprint: () => qrPrint([qrTarget()]), qall: () => qrPrint(Q.s.points.map(p => qrTarget(p.id))), qcopy: () => copy(qrTarget().url),
     new: newSurvey, more: t => more(t.dataset.id), share: t => share(t.dataset.id).catch(oops), tab: t => { V.tab = t.dataset.v; route(true); }, view: t => { V.view = t.dataset.v; route(true); },
     async logout() { if (cloud) UI.signOut(); else await call('logout').catch(() => { }); login(); },
     add: t => { t.closest('dialog')?.close(); addQ(t.dataset.v); }, addmenu() { B.cur = null; const d = modal(`<h2>Choose a question type</h2>${types()}`, 'small'); d.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { e.stopPropagation(); acts.add(b); } }); },
@@ -344,6 +400,7 @@
   app.addEventListener('input', e => {
     const t = e.target, d = t.dataset;
     if (t.id === 'q') { V.q = t.value; $('#tb').innerHTML = here === 'surveys' ? surveysBody() : table(); }
+    else if (t.id === 'q-by' || t.id === 'q-url' || t.id === 'q-title') { Q[t.id.slice(2)] = t.value; qrDraw(); }
     else if (t.id === 'find') { A.find = t.value; A.pg = 0; const p = t.selectionStart; $('#ab').innerHTML = tabsBody.responses(null, scope().done); const f = $('#find'); f.focus(); f.setSelectionRange(p, p); }
     else if (B && d.s) { B.s[d.s] = t.value; mark(); }
     else if (B && t.id === 'b-points') { const old = B.s.points; B.s.points = [...new Set(t.value.split('\n').map(x => x.trim()).filter(Boolean))].map((l, i) => ({ id: old.find(p => p.label === l)?.id || (B.pid ??= {})[l] || (B.pid[l] = C.uid(6)), label: l })); mark(); }
@@ -352,7 +409,8 @@
   });
   app.addEventListener('change', e => {
     const t = e.target, c = t.dataset.ch, v = t.value;
-    if (t.dataset.t) { curQ(t)[t.dataset.t] = t.checked; tidy(); drawQs(); }
+    if (t.id === 'q-id') { Q.p = ''; Q.id = v; if (location.hash === '#/qr') route(true); else location.hash = '#/qr'; } else if (t.id === 'q-p') { Q.p = v; qrDraw(); } else if (t.id === 'q-mark' || t.id === 'q-place') { Q[t.id.slice(2)] = t.checked; qrDraw(); }
+    else if (t.dataset.t) { curQ(t)[t.dataset.t] = t.checked; tidy(); drawQs(); }
     else if (c === 'days') { V.days = +v; route(true); } else if (c === 'adays') { A.days = +v; A.pg = 0; drawA(); } else if (c === 'aplace') { A.place = v; A.pg = 0; drawA(); } else if (c === 'crow') { A.row = v; drawA(); } else if (c === 'ccol') { A.col = v; drawA(); }
     else if (c === 'cq') { const q = curQ(t), s = B.s.questions.find(x => x.id === v); if (s) q.showIf = { q: v, o: C.choices(s)[0].id }; else delete q.showIf; drawQs(); } else if (c === 'co') { curQ(t).showIf.o = v; mark(); }
   });
@@ -372,8 +430,10 @@
   /* ---------- sign in and routing ---------- */
   function login() {
     B = A = null; $$('dialog').forEach(d => d.close());
-    app.innerHTML = `<div class="login"><div class="lart">${scene()}</div><form class="card"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"><h1>Survey portal</h1>${cloud ? '<label class="fl">Email<input class="inp" id="em" type="email" autocomplete="username" required></label>' : ''}<label class="fl">Password<input class="inp" id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn">Sign in</button></form></div>`;
-    $(cloud ? '#em' : '#pw').focus(); $('form', app).onsubmit = async e => { e.preventDefault(); try { if (cloud) { await UI.signIn($('#em').value.trim(), $('#pw').value); try { await api('list'); } catch (x) { UI.signOut(); throw x; } } else await call('login', '', $('#pw').value); route(); } catch (x) { $('.err', app).textContent = x.message; } };
+    let saved = ''; try { saved = localStorage.getItem('kt-email') || ''; } catch { }
+    app.innerHTML = `<div class="login"><div class="lart">${scene()}</div><form class="card"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"><h1>Survey portal</h1>${cloud ? `<label class="fl">Email<input class="inp" id="em" type="email" autocomplete="username" required value="${esc(saved)}"></label>` : ''}<div class="fl"><label for="pw">Password</label><div class="pwf"><input class="inp" id="pw" type="password" autocomplete="current-password" required><button type="button" id="pws" aria-pressed="false">${icon('eye')}<span>Show</span></button></div></div><label class="ck"><input type="checkbox" id="rem" ${saved ? 'checked' : ''}>Remember me on this device</label><p class="err" role="alert"></p><button class="btn">Sign in</button></form></div>`;
+    $('#pws').onclick = () => { const p = $('#pw'), on = p.type === 'password'; p.type = on ? 'text' : 'password'; $('#pws').setAttribute('aria-pressed', on); $('#pws').innerHTML = `${icon(on ? 'eyeoff' : 'eye')}<span>${on ? 'Hide' : 'Show'}</span>`; p.focus(); };
+    $(cloud && !saved ? '#em' : '#pw').focus(); $('form', app).onsubmit = async e => { e.preventDefault(); const keep = $('#rem').checked; try { if (cloud) { const em = $('#em').value.trim(); await UI.signIn(em, $('#pw').value, keep); try { await api('list'); } catch (x) { UI.signOut(); throw x; } try { keep ? localStorage.setItem('kt-email', em) : localStorage.removeItem('kt-email'); } catch { } } else await call('login', '', $('#pw').value, keep); route(); } catch (x) { $('.err', app).textContent = x.message; } };
   }
   let lastHash = location.hash, skip = false, turn = 0;
   async function route(stay) {
@@ -387,8 +447,8 @@
       if (a === 's' && embedded) { B = null; app.innerHTML = '<p class="note pvn">Preview of the visitor form. <a href="#/surveys">Back to the portal</a></p><div id="vf"></div>'; await SurveyForm.page($('#vf'), id, new URLSearchParams(location.hash.split('?')[1])); if (A) A.stale = true; scrollTo(0, 0); return; }
       if (a !== 'edit') B = null; if (a !== 'analytics' || !id) A = null;
       if (stay !== true) await reload(); if (mine !== turn) return;
-      if (a === 'edit') await builder(id); else if (a === 'analytics' && id) await analytics(id, tab); else { here = a; (pages[a || 'overview'] || pages.overview)(); }
-      document.title = (a === 'edit' ? 'Edit survey' : a === 'analytics' ? 'Analytics' : a === 'surveys' ? 'Surveys' : 'Overview') + ' – Kerala Tourism surveys';
+      if (a === 'edit') await builder(id); else if (a === 'analytics' && id) await analytics(id, tab); else if (a === 'qr') await qrPage(stay === true ? '' : id); else { here = a; (pages[a || 'overview'] || pages.overview)(); }
+      document.title = (a === 'edit' ? 'Edit survey' : a === 'analytics' ? 'Analytics' : a === 'surveys' ? 'Surveys' : a === 'qr' ? 'QR codes' : 'Overview') + ' – Kerala Tourism surveys';
       scrollTo(0, same ? y : 0);
     } catch (e) { if (e.status === 401) login(); else { frame('', [['Not available']], `<section class="card">${empty('This page could not be opened', esc(e.message), '<a class="btn" href="#/">Go to overview</a>')}</section>`); } }
   }
