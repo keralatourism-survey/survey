@@ -12,7 +12,7 @@ const UI = (() => {
     share: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>', eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     down2: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>', print: '<path d="M7 9V3h10v6M7 18H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3M7 14h10v7H7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
     single: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>', multi: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>', text: '<path d="M4 6h16M4 11h16M4 16h9"/>', rank: '<path d="M10 6h10M10 12h10M10 18h10M4 5l1.500-1v5M4 14h3l-3 4h3"/>', number: '<path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/>',
-    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>'
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM20 14v2M18 18h2v2M14 20h1"/>', eyeoff: '<path d="M4 4l16 16M10 6c8-2 12 6 12 6a18 18 0 0 1-3 3.600M6 8c-2.500 1.700-4 4-4 4s4 7 10 7c1.500 0 2.900-.4 4-1M10 10a3 3 0 0 0 4 4"/>', filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>'
   };
   const icon = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
 
@@ -38,21 +38,37 @@ ${palm(1150, 194, 138, -26, '#042a22', 1.55)}${palm(1192, 194, 104, -8, '#042a22
   const cloud = typeof window !== 'undefined' && window.PORTAL || null; // set by config.js on GitHub Pages
   const logo = () => embedded ? window.PREVIEW.logo : cloud ? 'logo.jpg' : '/logo.jpg';
   let local = null;
-  /* Staff sign-in through Supabase Auth. The session lasts until the tab is closed. */
+  /* Staff sign-in through Supabase Auth. "Remember me" keeps the session on this device; otherwise it ends with the tab. */
   const KEY = 'kt-portal'; let mem = null;
-  const session = v => { if (v !== undefined) { mem = v; try { v ? sessionStorage.setItem(KEY, JSON.stringify(v)) : sessionStorage.removeItem(KEY); } catch { } } else if (!mem) { try { mem = JSON.parse(sessionStorage.getItem(KEY)); } catch { } } return mem; };
-  async function grant(type, body) {
+  const box = keep => { try { return keep ? localStorage : sessionStorage; } catch { return null; } };
+  const stored = () => { for (const keep of [false, true]) try { const v = JSON.parse(box(keep).getItem(KEY)); if (v) return v; } catch { } return null; };
+  const session = v => {
+    if (v === undefined) return mem ||= stored();
+    mem = v;
+    for (const keep of [false, true]) try { v && !!v.keep === keep ? box(keep).setItem(KEY, JSON.stringify(v)) : box(keep).removeItem(KEY); } catch { }
+    return v;
+  };
+  async function grant(type, body, keep) {
     let r; try { r = await fetch(`${cloud.url}/auth/v1/token?grant_type=${type}`, { method: 'POST', headers: { apikey: cloud.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Could not reach the portal. Check your connection and try again.'); }
-    if (!r.ok) { if (type === 'refresh_token') { session(null); return null; } throw Object.assign(new Error(r.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : 'That email or password is not right.'), { status: r.status }); }
-    const d = await r.json(); return session({ token: d.access_token, refresh: d.refresh_token, until: Date.now() + (d.expires_in - 60) * 1000, email: d.user?.email || session()?.email });
+    if (r.status === 429) throw new Error('Too many attempts. Please wait a few minutes and try again.');
+    if (r.status >= 500) throw new Error('The portal is not responding. Please try again in a moment.');
+    if (!r.ok) { if (type === 'refresh_token') { session(null); return null; } throw new Error('That email or password is not right.'); }
+    const d = await r.json(); return session({ token: d.access_token, refresh: d.refresh_token, until: Date.now() + (d.expires_in - 60) * 1000, email: d.user?.email || session()?.email, keep: !!keep });
+  }
+  // Tabs share one remembered session, so only one renews it at a time and the others pick up the result.
+  async function renew() {
+    const s = stored() || mem; if (!s) { mem = null; return null; }
+    if (s.until > Date.now()) return mem = s;
+    return grant('refresh_token', { refresh_token: s.refresh }, s.keep);
   }
   let renewing = null;
   async function bearer() {
     const s = session(); if (!s) return null; if (s.until > Date.now()) return s.token;
-    renewing ||= grant('refresh_token', { refresh_token: s.refresh }).finally(() => { renewing = null; });
+    renewing ||= (navigator.locks ? navigator.locks.request(KEY, renew) : renew()).finally(() => { renewing = null; });
     return (await renewing)?.token;
   }
-  const signIn = (email, password) => grant('password', { email, password });
+  if (cloud) addEventListener('storage', e => { if (e.key === KEY && !e.newValue && mem?.keep) { mem = null; location.reload(); } }); // signed out in another tab
+  const signIn = (email, password, keep) => grant('password', { email, password }, keep);
   function signOut() { const s = session(); session(null); if (s) fetch(`${cloud.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: cloud.key, Authorization: `Bearer ${s.token}` } }).catch(() => { }); }
 
   async function call(area, name, ...args) {

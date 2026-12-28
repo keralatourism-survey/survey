@@ -93,7 +93,7 @@ async function api(req, res, route) {
   if (route === '/api/login') {
     limit('login ' + ip(req), 10, 15 * 6e4);
     if (!matches(String(args[0] || '').slice(0, 200), sql.meta.get('password').value)) return json(req, res, 401, { message: 'That password is not right.' });
-    const t = crypto.randomBytes(32).toString('base64url'), life = 12 * 36e5;
+    const t = crypto.randomBytes(32).toString('base64url'), life = args[1] === true ? 30 * 864e5 : 12 * 36e5; // "Remember me" lasts 30 days
     sql.delSess.run('', Date.now()); sql.putSess.run(sha(t), Date.now() + life);
     return json(req, res, 200, true, { 'Set-Cookie': cookie(t, life / 1000) });
   }
