@@ -33,3 +33,21 @@ test('the Edge Function uses the same rules as the portal', () => {
   const read = f => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', f), 'utf8');
   assert.equal(read('supabase/functions/portal/core.js'), read('public/core.js'), 'run: cp public/core.js supabase/functions/portal/core.js');
 });
+
+/* ---------- importing documents ---------- */
+const I = require('../public/import.js');
+const brief = r => r.items.map(({ q }) => [q.type, q.title, (q.options || []).map(o => o.label).join('|')]);
+test('reads numbered text with lettered, bulleted and tick-box options', () => {
+  const r = I.parseText('Stay feedback\n\n1. How was your stay? *\na) Good\nb) Poor\n2. What did you try? (select all that apply)\n- Boating\n- Others (please specify) ____\n3. Did you use a guide? ☐ Yes [Specify No. of days] ☐ No\n4. Tell us more\n\nABOUT YOU\nName: ____ Age: ____\nSex: M/F\n\nThank you!', '');
+  assert.equal(r.title, 'Stay feedback'); assert.equal(r.thanks, 'Thank you!'); assert.deepEqual(r.unused, []);
+  assert.deepEqual(brief(r), [['single', 'How was your stay?', 'Good|Poor'], ['multi', 'What did you try?', 'Boating'], ['single', 'Did you use a guide?', 'Yes|No'], ['number', 'Number of days', ''], ['text', 'Tell us more', ''], ['text', 'Name', ''], ['number', 'Age', ''], ['single', 'Sex', 'Male|Female']]);
+  const q = r.items.map(x => x.q); assert.ok(q[0].required && q[1].other && q[5].pii); assert.equal(q[3].showIf.o, q[2].options[0].id); assert.match(q[5].section, /about you/i);
+});
+test('reads the spreadsheet template, and refuses text without questions', () => {
+  assert.deepEqual(brief(I.parseRows(I.csvRows(I.TEMPLATE.slice(1)), '')).map(x => x[0]), ['single', 'multi', 'rank', 'number', 'text']);
+  assert.throws(() => I.parseText('Just a note.', ''), /No questions/);
+});
+test('an imported survey is valid', () => {
+  const s = setup(), r = I.parseText('1. Pick one\n☐ A\n☐ B\n2. Rank these\n☐ X\n☐ Y', ''), d = s.admin.create({ title: r.title, questions: r.items.map(x => x.q) });
+  assert.equal(s.admin.setStatus(d.id, 'active').status, 'active'); assert.equal(d.questions[1].type, 'rank');
+});
