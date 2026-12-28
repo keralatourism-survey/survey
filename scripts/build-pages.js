@@ -1,5 +1,6 @@
 /* Builds the GitHub Pages site into site/. Needs the Supabase address and its publishable key (both are safe to publish).
    SUPABASE_URL=https://xxxx.supabase.co SUPABASE_KEY=sb_publishable_… npm run pages */
+// The backend runs next to the database. SUPABASE_REGION defaults to Mumbai (ap-south-1).
 const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), out = path.join(root, 'site');
 const { SUPABASE_URL: url, SUPABASE_KEY: key } = process.env;
 if (!url || !key) { console.error('Set SUPABASE_URL and SUPABASE_KEY first.'); process.exit(1); }
@@ -12,5 +13,5 @@ for (const [from, to] of [['index.html', 'index.html'], ['form.html', 's.html']]
   fs.writeFileSync(path.join(out, to), h);
 }
 fs.rmSync(path.join(out, 'form.html'));
-fs.writeFileSync(path.join(out, 'config.js'), `window.PORTAL = ${JSON.stringify({ url: new URL(url).origin, key })};\n`);
+fs.writeFileSync(path.join(out, 'config.js'), `window.PORTAL = ${JSON.stringify({ url: new URL(url).origin, key, region: process.env.SUPABASE_REGION || 'ap-south-1' })};\n`);
 fs.writeFileSync(path.join(out, '.nojekyll'), ''); console.log('Built site/');

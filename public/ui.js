@@ -62,7 +62,7 @@ ${palm(1150, 194, 138, -26, '#042a22', 1.55)}${palm(1192, 194, 104, -8, '#042a22
     }
     let r, d; const headers = { 'Content-Type': 'application/json' };
     if (cloud) { headers.apikey = cloud.key; if (area === 'admin') { const t = await bearer(); if (!t) throw Object.assign(new Error('Please sign in.'), { status: 401 }); headers.Authorization = `Bearer ${t}`; } }
-    try { r = await fetch(`${cloud ? cloud.url + '/functions/v1/portal' : '/api'}/${area}${name ? '/' + name : ''}`, { method: 'POST', headers, body: JSON.stringify(args) }); d = await r.json(); }
+    try { r = await fetch(`${cloud ? cloud.url + '/functions/v1/portal' : '/api'}/${area}${name ? '/' + name : ''}${cloud?.region ? '?forceFunctionRegion=' + cloud.region : ''}`, { method: 'POST', headers, body: JSON.stringify(args) }); d = await r.json(); }
     catch { throw new Error('Could not reach the portal. Check your connection and try again.'); }
     if (!r.ok) throw Object.assign(new Error(d.message), { status: r.status, errors: d.errors, problems: d.problems });
     return d;
