@@ -58,7 +58,7 @@ test('an imported survey is valid', () => {
 
 test('rebuilds questions from the position of text in a PDF', () => {
   const it = (s, x, y, w = s.length * 5) => ({ s, x, y, w, h: 10 }), head = { ...it('Beach survey', 200, 780), h: 16 };
-  const r = I.parseLines(I.pdfLines([{ items: [head, it('1. Having spent a few days on the beaches of Kerala, would you say your visit', 70, 740, 460), it('has been', 70, 727), it('☐', 90, 712, 8), it('Good', 100, 712), it('☐', 250, 712, 8), it('Poor', 260, 712), it('2. Any suggestions?', 70, 680), it('Page 1 of 1', 280, 30)] }]), '');
-  assert.equal(r.title, 'Beach survey'); assert.deepEqual(r.unused, []);
+  const r = I.parseLines(I.pdfLines([{ items: [head, { ...it('2025', 220, 762), h: 16 }, it('1. Having spent a few days on the beaches of Kerala, would you say your visit', 70, 740, 460), it('has been', 70, 727), it('☐', 90, 712, 8), it('Good', 100, 712), it('☐', 250, 712, 8), it('Poor', 260, 712), it('2. Any suggestions?', 70, 680), it('Page 1 of 1', 280, 30)] }]), '');
+  assert.equal(r.title, 'Beach survey 2025'); assert.deepEqual(r.unused, []);
   assert.deepEqual(brief(r), [['single', 'Having spent a few days on the beaches of Kerala, would you say your visit has been', 'Good|Poor'], ['text', 'Any suggestions?', '']]);
 });
