@@ -109,7 +109,7 @@
       frame('', [['Overview']], banner('Survey overview', 'Track survey activity and see how visitors are responding.') + totals() + activity() + `<section class="card"><div class="pad nb">${tools()}</div><div id="tb">${table()}</div></section>`);
       line($('#line'), list.flatMap(s => s.times), V.days);
     },
-    surveys() { frame('surveys', [['Surveys']], banner('Surveys', 'Find surveys, review their status, or create a draft.') + `<section class="card pad">${tools(true)}</section><div id="tb">${surveysBody()}</div>`); },
+    surveys() { frame('surveys', [['Surveys']], banner('Surveys', 'Find surveys, review their status, or create a draft.') + `<section class="card pad">${tools(true)}</section><div id="tb">${surveysBody()}</div>`, `<a class="btn ghost" href="#/import">${icon('up2')}Upload document</a><button class="btn" data-a="new">${icon('plus')}New survey</button>`); },
     analytics() {
       const f = list.filter(s => s.status !== 'draft');
       frame('analytics', [['Analytics']], banner('Analytics', 'See how response activity changes over time, then open a survey for its full results.') + totals() + activity() +
@@ -209,10 +209,40 @@
   }
   function newSurvey() {
     const v = Templates.visitor();
-    const d = modal(`<h2>New survey</h2><label class="fl">Survey name<input class="inp" id="nn" maxlength="200" placeholder="For example, Monsoon visitor survey"></label><p class="fl">Start from</p><div class="opts"><label class="opt on"><input type="radio" name="tpl" value="blank" checked><span><b>Blank survey</b><small>Add your own questions one by one.</small></span></label><label class="opt"><input type="radio" name="tpl" value="visitor"><span><b>International Visitor Survey</b><small>The Department’s questionnaire, ${v.questions.length} questions ready to edit.</small></span></label></div><div class="row end"><button class="btn" data-go>Create survey</button></div>`, 'small');
+    const d = modal(`<h2>New survey</h2><label class="fl">Survey name<input class="inp" id="nn" maxlength="200" placeholder="For example, Monsoon visitor survey"></label><p class="fl">Start from</p><div class="opts"><label class="opt on"><input type="radio" name="tpl" value="blank" checked><span><b>Blank survey</b><small>Add your own questions one by one.</small></span></label><label class="opt"><input type="radio" name="tpl" value="visitor"><span><b>International Visitor Survey</b><small>The Department’s questionnaire, ${v.questions.length} questions ready to edit.</small></span></label><label class="opt"><input type="radio" name="tpl" value="doc"><span><b>From a document</b><small>Upload a Word or Excel questionnaire, or paste its text.</small></span></label></div><div class="row end"><button class="btn" data-go>Create survey</button></div>`, 'small');
     d.onchange = () => $$('.opt', d).forEach(o => o.classList.toggle('on', $('input', o).checked));
-    const go = async () => { const t = Templates[$('[name=tpl]:checked', d).value](), n = $('#nn', d).value.trim(); if (n) t.title = n; try { const s = await api('create', t); d.close(); location.hash = '#/edit/' + s.id; } catch (e) { oops(e); } };
+    const go = async () => { if ($('[name=tpl]:checked', d).value === 'doc') { M = { text: '', res: null, err: '' }; d.close(); if (location.hash === '#/import') importPage(); else location.hash = '#/import'; return; } const t = Templates[$('[name=tpl]:checked', d).value](), n = $('#nn', d).value.trim(); if (n) t.title = n; try { const s = await api('create', t); d.close(); location.hash = '#/edit/' + s.id; } catch (e) { oops(e); } };
     $('[data-go]', d).onclick = go; $('#nn', d).onkeydown = e => { if (e.key === 'Enter') go(); }; $('#nn', d).focus();
+  }
+
+  /* ---------- create a survey from a document ---------- */
+  let M = { text: '', res: null, err: '' };
+  function importPage() {
+    here = 'import'; const r = M.res;
+    const steps = r ? banner('Check the questions', 'Compare them with your document, then create the survey.') : banner('Survey from a document', 'Upload your questionnaire and the portal builds the survey.');
+    frame('surveys', [['Surveys', '#/surveys'], ['From a document']], steps + (r ? review(r) : `<div class="impg"><section class="card pad"><h2>Upload a file</h2><label class="dz" id="dz">${icon('up2', 36)}<b>Choose a file or drop it here</b><span class="muted">Word (.docx), Excel (.xlsx), CSV or text</span><span class="btn">Choose file</span><input type="file" id="imf" accept=".docx,.xlsx,.csv,.tsv,.txt,.md,.doc,.xls,.pdf,.odt,.rtf"></label><p class="err" id="ime" role="alert">${esc(M.err)}</p>
+      <h2 class="qh2">Or paste the questions</h2><label class="fl">Questions and options<textarea class="inp" id="imt" rows="9" placeholder="1. How was your visit?&#10;a) Excellent&#10;b) Good&#10;c) Poor&#10;&#10;2. Any suggestions?">${esc(M.text)}</textarea></label><button class="btn imb" data-a="imtext">Read the questions</button></section>
+      <section class="card pad"><h2>What works best</h2><ul class="tips"><li>Number each question, or end it with a question mark.</li><li>Put the options under it, with tick boxes, bullets or letters.</li><li>Write “Others” for a box where people type their own answer.</li><li>Leave a question without options for a written answer.</li><li>Add <b>(select all that apply)</b>, <b>(ranking)</b> or <b>(required)</b> after a question to set that directly.</li></ul><p class="muted sm">Prefer a spreadsheet? Fill in this one, one question per row.</p><button class="btn ghost imb" data-a="imtpl">${icon('down2')}Download template</button><p class="muted sm">Your document is read on this device and is not uploaded anywhere.</p></section></div>`), '');
+    if (!r) {
+      const dz = $('#dz'); dz.ondragover = e => { e.preventDefault(); dz.classList.add('on'); }; dz.ondragleave = () => dz.classList.remove('on');
+      dz.ondrop = e => { e.preventDefault(); dz.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) importRun(() => Importer.readFile(f)); };
+    }
+  }
+  function review(r) {
+    const on = r.items.filter(x => !x.off).length, look = r.items.filter(x => !x.off && x.notes.length).length;
+    return `<section class="card pad"><label class="fl">Survey name<input class="inp" id="im-title" maxlength="200" value="${esc(r.title)}"></label><p class="imsum"><b>${r.items.length} question${r.items.length === 1 ? '' : 's'} found.</b> ${look ? `${look} ${look === 1 ? 'has' : 'have'} a note to check. ` : ''}Change a type or untick a question here. You can edit everything else in the next step.</p>${r.cut ? `<p class="note">A survey can hold 200 questions, so the last ${r.cut} were left out.</p>` : ''}</section>
+      <ol class="iml">${r.items.map(({ q, notes, off }, i) => `${q.section ? `<li class="secl">${esc(q.section)}</li>` : ''}<li class="card imq ${off ? 'off' : ''}" data-i="${i}"><input type="checkbox" class="imc" data-im="on" ${off ? '' : 'checked'} aria-label="Include question ${i + 1}"><div class="imw"><b>${i + 1}. ${esc(q.title || 'Untitled question')}${q.required ? '<i class="rq">*</i>' : ''}</b>${C.hasOptions(q) ? `<div class="imo">${C.choices(q).map(o => `<span>${esc(o.label)}</span>`).join('')}</div>` : ''}${notes.map(n => `<p class="imn">${esc(n)}</p>`).join('')}</div><select class="sel" data-im="type" aria-label="Type of question ${i + 1}">${Object.entries(C.TYPES).filter(([k]) => C.hasOptions(q) ? C.hasOptions({ type: k }) : true).map(([k, t]) => `<option value="${k}" ${k === q.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></li>`).join('')}</ol>
+      ${r.unused.length ? `<section class="card pad"><details open><summary>Lines from your document that were not used (${r.unused.length})</summary><p class="muted sm">Check that no question is hiding here. You can add any you need in the next step.</p><ul class="imu">${r.unused.slice(0, 60).map(u => `<li>${esc(u)}</li>`).join('')}</ul></details></section>` : ''}
+      <section class="card pad imbar"><button class="btn ghost" data-a="imback">Start again</button><button class="btn" data-a="imgo" ${on ? '' : 'disabled'}>Create survey with ${on} question${on === 1 ? '' : 's'}</button></section>`;
+  }
+  async function importRun(get) {
+    M.err = ''; try { M.res = await get(); } catch (e) { M.res = null; M.err = e instanceof RangeError || e instanceof TypeError ? 'That file could not be read. Open it, save a fresh copy and try again, or paste its text below.' : e.message; }
+    if (location.hash.startsWith('#/import')) { importPage(); scrollTo(0, 0); }
+  }
+  async function importCreate() {
+    const r = M.res, keep = new Set(r.items.filter(x => !x.off).map(x => x.q.id)), out = []; let sec = '';
+    for (const { q } of r.items) { if (q.section) sec = q.section; if (!keep.has(q.id)) continue; const n = { ...q, section: sec }; sec = ''; if (n.showIf && !keep.has(n.showIf.q)) delete n.showIf; out.push(n); }
+    const s = await api('create', { title: r.title, intro: r.intro, thanks: r.thanks, points: [], questions: out }); M = { text: '', res: null, err: '' }; location.hash = '#/edit/' + s.id; toast('Survey created as a draft. Check it, then publish.');
   }
 
   /* ---------- builder ---------- */
@@ -380,6 +410,7 @@
 
   /* ---------- events ---------- */
   const acts = {
+    imtext: () => { M.text = $('#imt').value; return importRun(async () => { if (!M.text.trim()) throw new Error('Paste your questions first.'); return Importer.parseText(M.text, ''); }); }, imtpl: () => download('survey-template.csv', Importer.TEMPLATE, 'text/csv'), imback: () => { M.res = null; importPage(); scrollTo(0, 0); }, imgo: importCreate,
     qsrc: t => { Q.src = t.dataset.v; route(true); }, qink: t => { Q.ink = t.dataset.v; $$('.inks button').forEach(b => b.setAttribute('aria-pressed', b === t)); qrDraw(); }, qpng: qrPng, qsvg: () => { const t = qrTarget(); download(t.name + '-qr.svg', qrMake(t).svg, 'image/svg+xml'); }, qprint: () => qrPrint([qrTarget()]), qall: () => qrPrint(Q.s.points.map(p => qrTarget(p.id))), qcopy: () => copy(qrTarget().url),
     new: newSurvey, more: t => more(t.dataset.id), share: t => share(t.dataset.id).catch(oops), tab: t => { V.tab = t.dataset.v; route(true); }, view: t => { V.view = t.dataset.v; route(true); },
     async logout() { if (cloud) UI.signOut(); else await call('logout').catch(() => { }); login(); },
@@ -399,7 +430,8 @@
   app.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (!t || t.disabled) return; const r = acts[t.dataset.a]?.(t); r?.catch?.(oops); });
   app.addEventListener('input', e => {
     const t = e.target, d = t.dataset;
-    if (t.id === 'q') { V.q = t.value; $('#tb').innerHTML = here === 'surveys' ? surveysBody() : table(); }
+    if (t.id === 'im-title') M.res.title = t.value; else if (t.id === 'imt') M.text = t.value;
+    else if (t.id === 'q') { V.q = t.value; $('#tb').innerHTML = here === 'surveys' ? surveysBody() : table(); }
     else if (t.id === 'q-by' || t.id === 'q-url' || t.id === 'q-title') { Q[t.id.slice(2)] = t.value; qrDraw(); }
     else if (t.id === 'find') { A.find = t.value; A.pg = 0; const p = t.selectionStart; $('#ab').innerHTML = tabsBody.responses(null, scope().done); const f = $('#find'); f.focus(); f.setSelectionRange(p, p); }
     else if (B && d.s) { B.s[d.s] = t.value; mark(); }
@@ -409,7 +441,9 @@
   });
   app.addEventListener('change', e => {
     const t = e.target, c = t.dataset.ch, v = t.value;
-    if (t.id === 'q-id') { Q.p = ''; Q.id = v; if (location.hash === '#/qr') route(true); else location.hash = '#/qr'; } else if (t.id === 'q-p') { Q.p = v; qrDraw(); } else if (t.id === 'q-mark' || t.id === 'q-place') { Q[t.id.slice(2)] = t.checked; qrDraw(); }
+    if (t.id === 'imf') { const f = t.files[0]; if (f) importRun(() => Importer.readFile(f)); }
+    else if (t.dataset.im) { const x = M.res.items[t.closest('.imq').dataset.i]; if (t.dataset.im === 'on') x.off = !t.checked; else { shape(x.q, v); x.notes = x.notes.filter(n => !/^Set to/.test(n)); } const y = scrollY, k = `.imq[data-i="${t.closest('.imq').dataset.i}"] [data-im=${t.dataset.im}]`; importPage(); scrollTo(0, y); $(k)?.focus({ preventScroll: true }); }
+    else if (t.id === 'q-id') { Q.p = ''; Q.id = v; if (location.hash === '#/qr') route(true); else location.hash = '#/qr'; } else if (t.id === 'q-p') { Q.p = v; qrDraw(); } else if (t.id === 'q-mark' || t.id === 'q-place') { Q[t.id.slice(2)] = t.checked; qrDraw(); }
     else if (t.dataset.t) { curQ(t)[t.dataset.t] = t.checked; tidy(); drawQs(); }
     else if (c === 'days') { V.days = +v; route(true); } else if (c === 'adays') { A.days = +v; A.pg = 0; drawA(); } else if (c === 'aplace') { A.place = v; A.pg = 0; drawA(); } else if (c === 'crow') { A.row = v; drawA(); } else if (c === 'ccol') { A.col = v; drawA(); }
     else if (c === 'cq') { const q = curQ(t), s = B.s.questions.find(x => x.id === v); if (s) q.showIf = { q: v, o: C.choices(s)[0].id }; else delete q.showIf; drawQs(); } else if (c === 'co') { curQ(t).showIf.o = v; mark(); }
@@ -447,8 +481,8 @@
       if (a === 's' && embedded) { B = null; app.innerHTML = '<p class="note pvn">Preview of the visitor form. <a href="#/surveys">Back to the portal</a></p><div id="vf"></div>'; await SurveyForm.page($('#vf'), id, new URLSearchParams(location.hash.split('?')[1])); if (A) A.stale = true; scrollTo(0, 0); return; }
       if (a !== 'edit') B = null; if (a !== 'analytics' || !id) A = null;
       if (stay !== true) await reload(); if (mine !== turn) return;
-      if (a === 'edit') await builder(id); else if (a === 'analytics' && id) await analytics(id, tab); else if (a === 'qr') await qrPage(stay === true ? '' : id); else { here = a; (pages[a || 'overview'] || pages.overview)(); }
-      document.title = (a === 'edit' ? 'Edit survey' : a === 'analytics' ? 'Analytics' : a === 'surveys' ? 'Surveys' : a === 'qr' ? 'QR codes' : 'Overview') + ' – Kerala Tourism surveys';
+      if (a === 'edit') await builder(id); else if (a === 'analytics' && id) await analytics(id, tab); else if (a === 'qr') await qrPage(stay === true ? '' : id); else if (a === 'import') importPage(); else { here = a; (pages[a || 'overview'] || pages.overview)(); }
+      document.title = (a === 'edit' ? 'Edit survey' : a === 'analytics' ? 'Analytics' : a === 'surveys' ? 'Surveys' : a === 'qr' ? 'QR codes' : a === 'import' ? 'Survey from a document' : 'Overview') + ' – Kerala Tourism surveys';
       scrollTo(0, same ? y : 0);
     } catch (e) { if (e.status === 401) login(); else { frame('', [['Not available']], `<section class="card">${empty('This page could not be opened', esc(e.message), '<a class="btn" href="#/">Go to overview</a>')}</section>`); } }
   }
