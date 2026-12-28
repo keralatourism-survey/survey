@@ -1,1 +1,1 @@
-Live site for the survey portal. Built from the code with `npm run pages`.
+Live site for the survey portal. Published from main automatically.
