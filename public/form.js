@@ -99,14 +99,18 @@ const SurveyForm = (() => {
     try { s = await call('visitor', 'get', id); } catch (x) { shell(`<h1>Survey not available</h1><p>${esc(x.message)}</p>`); return; }
     document.title = s.title;
     if (s.closed) { shell(`<h1>${esc(s.title)}</h1><p>This survey has closed. Thank you for your interest.</p>`); return; }
-    let rid = null; // one promise per visitor, shared by progress and submit
+    let next = null, sending = false, rid = null; // one promise per visitor, shared by progress and submit
     const begin = () => rid || (rid = call('visitor', 'start', id, { place, by }).catch(x => { rid = null; throw x; }));
     const el = shell('');
     mount(el, s, {
       onBegin: () => begin().catch(() => { }),
-      onReach: q => begin().then(r => call('visitor', 'progress', r, q)).catch(() => { }),
+      onReach: async q => { // one update at a time; while one is on its way, only the newest question waits
+        next = q; if (sending) return; sending = true;
+        try { const r = await begin(); while (next) { const n = next; next = null; await call('visitor', 'progress', r, n); } } catch { }
+        sending = false;
+      },
       onSubmit: async a => {
-        await call('visitor', 'submit', await begin(), a);
+        next = null; await call('visitor', 'submit', await begin(), a);
         el.oninput = el.onchange = el.onsubmit = null;
         el.innerHTML = `<div class="done">${icon('check', 52)}<h1>Thank you</h1><p>${esc(s.thanks || 'Your answers have been recorded.')}</p>${by ? '<button class="btn" data-again>Start next visitor</button>' : ''}</div>`;
         el.onclick = e => { if (e.target.closest('[data-again]')) page(root, id, params); };

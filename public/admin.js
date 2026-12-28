@@ -1,7 +1,7 @@
 /* Admin portal: overview, surveys, builder, analytics. */
 (() => {
   'use strict';
-  const { esc, icon, scene, call, logo, embedded } = UI, C = Core, app = document.getElementById('app');
+  const { esc, icon, scene, call, logo, embedded, cloud } = UI, C = Core, app = document.getElementById('app');
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const api = (name, ...a) => call('admin', name, ...a);
   const int = n => Math.round(n).toLocaleString('en-IN'), p0 = n => (n > 0 && n < 1 ? '<1' : Math.round(n)) + '%', one = n => (Math.round(n * 10) / 10).toLocaleString('en-IN');
@@ -43,7 +43,7 @@
     const nav = [['', 'Overview', 'grid'], ['surveys', 'Surveys', 'clip'], ['analytics', 'Analytics', 'chart']];
     app.innerHTML = `<div class="shell"><aside class="side"><a href="#/" class="brand"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"></a>
       <p class="cap">Survey portal</p><nav>${nav.map(([h, l, i]) => `<a href="#/${h}" ${h === active ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}</nav>
-      <div class="me"><b>KT</b><div><strong>Administrator</strong><small>${demo ? 'Sample data' : 'Kerala Tourism'}</small></div>${embedded ? '' : `<button class="ibtn" data-a="logout" title="Sign out" aria-label="Sign out">${icon('out')}</button>`}</div></aside>
+      <div class="me"><b>KT</b><div><strong>Administrator</strong><small>${demo ? 'Sample data' : esc(cloud && UI.session()?.email || 'Kerala Tourism')}</small></div>${embedded ? '' : `<button class="ibtn" data-a="logout" title="Sign out" aria-label="Sign out">${icon('out')}</button>`}</div></aside>
       <main class="main">${embedded ? '<p class="note">Preview with made-up sample responses. Changes last until you reload.</p>' : ''}<header class="bar"><div class="crumbs"><a href="#/">Workspace</a>${crumbs.map((c, i) => icon('chev', 14) + (c[1] ? `<a href="${c[1]}">${esc(c[0])}</a>` : `<b>${esc(c[0])}</b>`)).join('')}</div><div class="row">${actions ?? `<button class="btn" data-a="new">${icon('plus')}New survey</button>`}</div></header>${body}</main></div>`;
   }
   const banner = (h, p, extra = '') => `<section class="ban">${scene()}<div><h1>${esc(h)}</h1><p>${esc(p)}</p>${extra}</div></section>`;
@@ -127,7 +127,7 @@
     const d = modal(`<h2>Share survey</h2><p class="muted">${esc(s.title)}</p><div class="share"><div><label class="fl">Collection point${sel('shp', [['', 'Not specified'], ...s.points.map(p => [p.id, p.label])], '', 'Collection point')}</label><label class="fl">Interviewer name (optional)<input class="inp" id="shb" maxlength="80" placeholder="For staff-run interviews"></label><p class="muted sm">Each point and interviewer gets its own link, so analytics can tell them apart. Interviewer links offer “Start next visitor” after each response.</p><label class="fl">Survey link<input class="inp" id="shl" readonly></label><div class="row"><button class="btn" data-c>${icon('copy')}Copy link</button><a class="btn ghost" target="_blank" rel="noopener" data-o>Open form</a></div>${embedded ? '<p class="note">This is a preview, so the link and QR code only work once the portal is on your server.</p>' : ''}</div><div class="qr"><div id="shq"></div><button class="btn soft" data-q>Download QR</button></div></div>`, 'wide');
     const up = () => {
       const p = new URLSearchParams(); if ($('#shp', d).value) p.set('p', $('#shp', d).value); if ($('#shb', d).value.trim()) p.set('by', $('#shb', d).value.trim());
-      const tail = `/s/${s.id}${[...p].length ? '?' + p : ''}`, u = embedded ? 'https://survey.example.org' + tail : location.origin + tail;
+      const tail = `/s/${s.id}${[...p].length ? '?' + p : ''}`, u = embedded ? 'https://survey.example.org' + tail : cloud ? location.href.split('#')[0].replace(/[^/]*$/, '') + `s.html?${new URLSearchParams([['id', s.id], ...p])}` : location.origin + tail;
       $('#shl', d).value = u; $('#shq', d).innerHTML = qr(u); const o = $('[data-o]', d); o.href = embedded ? '#' + tail : u; if (embedded) { o.removeAttribute('target'); o.onclick = () => d.close(); }
     };
     d.oninput = d.onchange = e => { if (e.target.id !== 'shl') up(); }; up();
@@ -326,7 +326,7 @@
   /* ---------- events ---------- */
   const acts = {
     new: newSurvey, more: t => more(t.dataset.id), share: t => share(t.dataset.id).catch(oops), tab: t => { V.tab = t.dataset.v; route(true); }, view: t => { V.view = t.dataset.v; route(true); },
-    async logout() { await call('logout').catch(() => { }); login(); },
+    async logout() { if (cloud) UI.signOut(); else await call('logout').catch(() => { }); login(); },
     add: t => { t.closest('dialog')?.close(); addQ(t.dataset.v); }, addmenu() { B.cur = null; const d = modal(`<h2>Choose a question type</h2>${types()}`, 'small'); d.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { e.stopPropagation(); acts.add(b); } }); },
     open: t => { B.cur = curQ(t).id; drawQs(); }, shut: () => { B.cur = null; drawQs(); }, save: () => save(), publish, preview,
     type: t => { shape(curQ(t), t.dataset.v); tidy(); drawQs(); }, short: t => { curQ(t).short = !!t.dataset.v; drawQs(); },
@@ -372,8 +372,8 @@
   /* ---------- sign in and routing ---------- */
   function login() {
     B = A = null; $$('dialog').forEach(d => d.close());
-    app.innerHTML = `<div class="login"><div class="lart">${scene()}</div><form class="card"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"><h1>Survey portal</h1><label class="fl">Password<input class="inp" id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn">Sign in</button></form></div>`;
-    $('#pw').focus(); $('form', app).onsubmit = async e => { e.preventDefault(); try { await call('login', '', $('#pw').value); route(); } catch (x) { $('.err', app).textContent = x.message; } };
+    app.innerHTML = `<div class="login"><div class="lart">${scene()}</div><form class="card"><img src="${esc(logo())}" alt="Kerala, God’s Own Country" width="136" height="104"><h1>Survey portal</h1>${cloud ? '<label class="fl">Email<input class="inp" id="em" type="email" autocomplete="username" required></label>' : ''}<label class="fl">Password<input class="inp" id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn">Sign in</button></form></div>`;
+    $(cloud ? '#em' : '#pw').focus(); $('form', app).onsubmit = async e => { e.preventDefault(); try { if (cloud) { await UI.signIn($('#em').value.trim(), $('#pw').value); try { await api('list'); } catch (x) { UI.signOut(); throw x; } } else await call('login', '', $('#pw').value); route(); } catch (x) { $('.err', app).textContent = x.message; } };
   }
   let lastHash = location.hash, skip = false, turn = 0;
   async function route(stay) {
@@ -393,5 +393,5 @@
     } catch (e) { if (e.status === 401) login(); else { frame('', [['Not available']], `<section class="card">${empty('This page could not be opened', esc(e.message), '<a class="btn" href="#/">Go to overview</a>')}</section>`); } }
   }
   addEventListener('hashchange', route);
-  (async () => { if (!embedded) { try { const s = await (await fetch('/api/session')).json(); demo = s.demo; if (!s.admin) return login(); } catch { } } route(); })();
+  (async () => { if (cloud) { if (!UI.session()) return login(); } else if (!embedded) { try { const s = await (await fetch('/api/session')).json(); demo = s.demo; if (!s.admin) return login(); } catch { } } route(); })();
 })();

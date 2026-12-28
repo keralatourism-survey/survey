@@ -35,18 +35,37 @@ ${palm(1150, 194, 138, -26, '#042a22', 1.55)}${palm(1192, 194, 104, -8, '#042a22
 <path d="M1050 190c40-16 100-22 150-18v18z" fill="#042a22"/></svg>`;
 
   const embedded = typeof window !== 'undefined' && !!window.PREVIEW;
-  const logo = () => embedded ? window.PREVIEW.logo : '/logo.jpg';
+  const cloud = typeof window !== 'undefined' && window.PORTAL || null; // set by config.js on GitHub Pages
+  const logo = () => embedded ? window.PREVIEW.logo : cloud ? 'logo.jpg' : '/logo.jpg';
   let local = null;
+  /* Staff sign-in through Supabase Auth. The session lasts until the tab is closed. */
+  const KEY = 'kt-portal'; let mem = null;
+  const session = v => { if (v !== undefined) { mem = v; try { v ? sessionStorage.setItem(KEY, JSON.stringify(v)) : sessionStorage.removeItem(KEY); } catch { } } else if (!mem) { try { mem = JSON.parse(sessionStorage.getItem(KEY)); } catch { } } return mem; };
+  async function grant(type, body) {
+    let r; try { r = await fetch(`${cloud.url}/auth/v1/token?grant_type=${type}`, { method: 'POST', headers: { apikey: cloud.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Could not reach the portal. Check your connection and try again.'); }
+    if (!r.ok) { if (type === 'refresh_token') { session(null); return null; } throw Object.assign(new Error(r.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : 'That email or password is not right.'), { status: r.status }); }
+    const d = await r.json(); return session({ token: d.access_token, refresh: d.refresh_token, until: Date.now() + (d.expires_in - 60) * 1000, email: d.user?.email || session()?.email });
+  }
+  let renewing = null;
+  async function bearer() {
+    const s = session(); if (!s) return null; if (s.until > Date.now()) return s.token;
+    renewing ||= grant('refresh_token', { refresh_token: s.refresh }).finally(() => { renewing = null; });
+    return (await renewing)?.token;
+  }
+  const signIn = (email, password) => grant('password', { email, password });
+  function signOut() { const s = session(); session(null); if (s) fetch(`${cloud.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: cloud.key, Authorization: `Bearer ${s.token}` } }).catch(() => { }); }
+
   async function call(area, name, ...args) {
     if (embedded) {
       local = local || Core.createService(Core.memoryStore(Templates.sample()));
       return JSON.parse(JSON.stringify(local[area][name](...JSON.parse(JSON.stringify(args))) ?? null));
     }
-    let r, d;
-    try { r = await fetch(`/api/${area}${name ? '/' + name : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); d = await r.json(); }
+    let r, d; const headers = { 'Content-Type': 'application/json' };
+    if (cloud) { headers.apikey = cloud.key; if (area === 'admin') { const t = await bearer(); if (!t) throw Object.assign(new Error('Please sign in.'), { status: 401 }); headers.Authorization = `Bearer ${t}`; } }
+    try { r = await fetch(`${cloud ? cloud.url + '/functions/v1/portal' : '/api'}/${area}${name ? '/' + name : ''}${cloud?.region ? '?forceFunctionRegion=' + cloud.region : ''}`, { method: 'POST', headers, body: JSON.stringify(args) }); d = await r.json(); }
     catch { throw new Error('Could not reach the portal. Check your connection and try again.'); }
     if (!r.ok) throw Object.assign(new Error(d.message), { status: r.status, errors: d.errors, problems: d.problems });
     return d;
   }
-  return { esc, icon, scene, call, logo, embedded };
+  return { esc, icon, scene, call, logo, embedded, cloud, session, signIn, signOut };
 })();
