@@ -47,10 +47,10 @@ Supabase pauses free projects that go unused, which takes the survey offline. Us
 - `public/core.js`: question types, answer checks and all analytics maths, shared by server and browser
 - `public/templates.js`: the Department's questionnaire and the sample data
 - `public/admin.js`: overview, surveys, builder and analytics
-- `public/import.js`: reads Word, Excel, CSV and text questionnaires into surveys
+- `public/import.js`: reads Word, PDF, Excel, CSV and text questionnaires into surveys
 - `public/form.js`: the form visitors fill in
 - `server.js`: sign-in, API and SQLite storage
 
 Run the tests with `npm test`.
 
-Third-party: Figtree font (SIL Open Font License) and qrcode-generator (MIT).
+Third-party: Figtree font (SIL Open Font License) and qrcode-generator (MIT), PDF.js 4.10.38 (Apache 2.0, loaded only when a PDF is chosen).

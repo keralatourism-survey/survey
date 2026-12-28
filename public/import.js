@@ -1,4 +1,4 @@
-/* Turns a questionnaire document into a survey. Reads Word (.docx), Excel (.xlsx), CSV and plain text.
+/* Turns a questionnaire document into a survey. Reads Word (.docx), PDF, Excel (.xlsx), CSV and plain text.
    Everything happens on this device: the document itself is never sent anywhere. */
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make(require('./core.js'));
@@ -83,6 +83,60 @@
       else if (x === '"' && !c) q = true; else if (x === sep) { rows.at(-1).push(c); c = ''; } else if (x === '\n') { rows.at(-1).push(c); rows.push([]); c = ''; } else if (x !== '\r') c += x;
     }
     rows.at(-1).push(c); return rows;
+  }
+
+  /* ---------- PDF: rebuild lines from where the text sits on the page ---------- */
+  // pages: [{ items: [{ s, x, y, w, h, bold }] }], with y measured up from the bottom of the page
+  function pdfLines(pages) {
+    const all = pages.map(({ items }) => {
+      const rows = [];
+      for (const it of items.filter(i => i.s.trim()).sort((a, b) => b.y - a.y || a.x - b.x)) {
+        const r = rows.at(-1); if (r && Math.abs(r.y - it.y) < Math.max(3, Math.min(r.h, it.h) * .45)) { r.its.push(it); r.h = Math.max(r.h, it.h); } else rows.push({ y: it.y, h: it.h, its: [it] });
+      }
+      return rows.map(r => {
+        let t = '', end = null; const its = r.its.sort((a, b) => a.x - b.x);
+        for (const i of its) { const gap = end === null ? 0 : i.x - end; t += (gap > r.h * 1.6 ? '\t' : gap > r.h * .12 && !/\s$/.test(t) ? ' ' : '') + i.s; end = Math.max(end ?? 0, i.x + i.w); }
+        const txt = its.filter(i => /[\p{L}\d]/u.test(i.s));
+        return { t: t.trim(), y: r.y, h: txt.length ? Math.max(...txt.map(i => i.h)) : r.h, x: its[0].x, end, bold: txt.length > 0 && txt.every(i => i.bold) };
+      });
+    });
+    const seen = new Map(), key = l => Math.round(l.y / 4) + l.t.replace(/\d+/g, '#'); // running headers, footers and page numbers
+    all.forEach(p => new Set(p.map(key)).forEach(k => seen.set(k, (seen.get(k) || 0) + 1)));
+    const heights = all.flat().map(l => l.h).sort((a, b) => a - b), body = heights[heights.length >> 1] || 10, right = Math.max(0, ...all.flat().map(l => l.end)), out = [];
+    all.forEach(p => {
+      const rows = p.filter(l => !(all.length > 2 && seen.get(key(l)) > all.length / 2) && !/^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(l.t));
+      const gaps = rows.slice(1).map((l, i) => rows[i].y - l.y).sort((a, b) => a - b), step = Math.min(gaps[gaps.length >> 2] || body * 1.2, body * 1.6);
+      rows.forEach((l, i) => {
+        const up = rows[i - 1], gap = up ? up.y - l.y : 0, last = out.at(-1);
+        if (up && gap > Math.max(step * 1.5, body * 1.75)) out.push({ t: '' });
+        else if (up && last?.t && up.end > right * .86 && !/[?:]$/.test(up.t) && Math.abs(up.h - l.h) < 1.5 && !box.test(l.t.slice(0, 3)) && !/^\s*(\(?[a-z\d]{1,3}[.)]|[-–*])\s/i.test(l.t)) { last.t += ' ' + l.t; return; } // a wrapped line
+        out.push({ t: l.t, bold: l.bold, head: l.h > body * 1.18, pdf: true });
+      });
+      out.push({ t: '' });
+    });
+    return out;
+  }
+  async function readPdf(file) {
+    if (typeof document === 'undefined' || window.PREVIEW) fail('PDF files can only be read in the live portal, not in this preview. Paste the text below instead.');
+    let lib; try { lib = await import(new URL('vendor/pdf.min.mjs', document.baseURI).href); lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', document.baseURI).href; } catch { fail('The PDF reader could not be loaded. Check your connection, or update your browser, and try again.'); }
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, verbosity: 0 }); let doc;
+    try { doc = await task.promise; } catch (e) { fail(e?.name === 'PasswordException' ? 'This PDF is locked with a password. Save a copy without the password and try again.' : 'That PDF could not be opened. It may be damaged.'); }
+    try {
+      if (doc.numPages > 60) fail('That PDF has more than 60 pages. Upload only the pages with the questionnaire.');
+      const pages = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const p = await doc.getPage(n); await p.getOperatorList(); // this loads the fonts, whose names tell bold text and symbols apart
+        const fonts = {}, name = f => { if (!(f in fonts)) try { fonts[f] = p.commonObjs.get(f)?.name || ''; } catch { fonts[f] = ''; } return fonts[f]; };
+        const items = (await p.getTextContent()).items.filter(i => i.str !== undefined).map(i => {
+          const f = name(i.fontName), sym = /wingding|webding|dingbat|^(\w+\+)?symbol/i.test(f) || /courier/i.test(f) && i.str.trim() === 'o';
+          return { s: sym ? i.str.replace(/\S+/g, '☐') : i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]), bold: /bold|black|heavy|semibold/i.test(f) };
+        });
+        for (const a of await p.getAnnotations()) if (a.checkBox || a.radioButton) items.push({ s: '☐', x: a.rect[0], y: a.rect[1] + 1, w: a.rect[2] - a.rect[0], h: Math.min(12, a.rect[3] - a.rect[1]) }); // boxes in a fillable form
+        pages.push({ items });
+      }
+      if (pages.reduce((n, p) => n + p.items.reduce((m, i) => m + i.s.trim().length, 0), 0) < 20 * Math.min(pages.length, 3)) fail('This PDF is a scan or picture, so it has no text to read. Use the original Word file, or type or paste the questions below.');
+      return parseLines(pdfLines(pages), file.name);
+    } finally { task.destroy(); }
   }
 
   /* ---------- shared guesses ---------- */
@@ -178,15 +232,22 @@
         const h = heading(l) || !title && !intro.length && s.length <= 90 && !/[.,:;!?]$/.test(s); if (h && (!title || !/survey|questionnaire|feedback/i.test(title) && /survey|questionnaire|feedback/i.test(s))) { if (title) intro.push(title); title = sentence(tidy(s)); } else if (!l.head) intro.push(tidy(s)); return;
       }
       if (tail && !l.head) { thanks.push(tidy(s)); return; }
+      if (/^m(ale)?\s*[/|]\s*f(emale)?(\s*[/|]\s*others?)?$/i.test(s)) { // "M/F" on its own line, below "Sex:"
+        const k = out.findLastIndex(x => /^(sex|gender)$/i.test(x.q.title) && x.q.type === 'text');
+        if (k >= 0) { const old = out[k].q; out.splice(k, 1, ...build({ title: old.title, opts: ['Male', 'Female', ...(/other/i.test(s) ? ['Others'] : [])], section: old.section })); return; }
+      }
       if (heading(l) && !(cur && !cur.opts.length && !cur.blank && !l.head && !l.bold)) { close(); section = sentence(tidy(s)); detail = true; tail = false; return; }
       if (/:/.test(s) && s.length <= 160 && (detail || !cur || cur.blank || cur.opts.length)) { // "Name: ____   Age: ____", "Sex: M/F"
-        const parts = tidy(s.replace(BLANK, ' ')).split(/\s*:\s*/), last = parts.pop(), set = last.split(/\s*[/|,]\s*/);
-        if (parts.length && parts.every(p => p && p.length <= 45) && (!last || parts.length === 1 && set.length > 1 && set.length <= 8 && last.length <= 60)) {
-          const sec = cur && !section ? '' : section; close(); section = '';
-          parts.forEach((p, j) => out.push(...build({ title: p, opts: last ? set.map(x => /^m$/i.test(x) ? 'Male' : /^f$/i.test(x) ? 'Female' : x) : [], section: j ? '' : sec, short: true }))); return;
+        const segs = s.split(/\t+/).map(x => tidy(x.replace(BLANK, ' '))).filter(Boolean), cells = (segs.every(x => x.includes(':')) ? segs : [tidy(s.replace(BLANK, ' '))]).map(x => {
+          const parts = x.split(/\s*:\s*/), last = parts.pop(), set = last.split(/\s*[/|,]\s*/);
+          return parts.length && parts.every(p => p && p.length <= 45) && (!last || parts.length === 1 && set.length > 1 && set.length <= 8 && last.length <= 60) ? parts.map(p => ({ title: p, opts: last ? set.map(x => /^m$/i.test(x) ? 'Male' : /^f$/i.test(x) ? 'Female' : x) : [], short: true })) : null;
+        });
+        if (cells.every(Boolean)) {
+          let sec = section; close(); section = '';
+          cells.flat().forEach(c => { out.push(...build({ ...c, section: sec })); sec = ''; }); return;
         }
       }
-      if (cur && !cur.gap && !cur.opts.length) cur.loose.push(tidy(s)); else if (cur && !numbered && !cur.opts.length && s.length < 60) cur.loose.push(tidy(s)); else unused.push(tidy(s));
+      if (cur && !cur.gap && !cur.opts.length) cur.loose.push(...(l.pdf && /\t/.test(s) ? s.split(/\t+/) : [s]).map(tidy).filter(Boolean)); else if (cur && !numbered && !cur.opts.length && s.length < 60) cur.loose.push(tidy(s)); else unused.push(tidy(s));
     });
     close(); if (section) unused.push(section);
     return finish({ title: title || nameOf(name), intro: intro.join('\n\n'), thanks: thanks.join(' ') }, out, unused);
@@ -195,7 +256,7 @@
   const nameOf = n => tidy(n.replace(/\.\w+$/, '').replace(/^[0-9a-f]{8}-/, '').replace(/[_-]+/g, ' ')) || 'Imported survey';
   function finish(meta, items, unused) {
     if (!items.length) fail('No questions were found. Number the questions, or end each one with a question mark, and put each option on its own line.');
-    return { title: meta.title, intro: meta.intro || '', thanks: meta.thanks || 'Thank you for taking part.', items: items.slice(0, 200), unused: [...new Set(unused.filter(Boolean))], cut: Math.max(0, items.length - 200) };
+    return { title: meta.title, intro: meta.intro || '', thanks: meta.thanks || 'Thank you for taking part.', items: items.slice(0, 200), unused: [...new Set(unused.filter(u => /[\p{L}\d]/u.test(u)))], cut: Math.max(0, items.length - 200) };
   }
 
   /* ---------- spreadsheets: one question per row ---------- */
@@ -222,9 +283,9 @@
     if (ext === 'txt' || ext === 'md') return parseText((await file.text()).replace(/^\ufeff/, ''), file.name);
     if (ext === 'doc' || ext === 'odt' || ext === 'rtf') fail('Open this file in Word, choose Save As, pick Word Document (.docx), then upload that copy.');
     if (ext === 'xls') fail('Open this file in Excel, choose Save As, pick Excel Workbook (.xlsx), then upload that copy.');
-    if (ext === 'pdf') fail('PDF files cannot be read directly. Open it in Word and save it as .docx, or copy its text and paste it below.');
-    fail('That type of file is not supported. Use Word (.docx), Excel (.xlsx), CSV or text.');
+    if (ext === 'pdf') return readPdf(file);
+    fail('That type of file is not supported. Use Word (.docx), PDF, Excel (.xlsx), CSV or text.');
   }
   const TEMPLATE = '\ufeffQuestion,Type,Options,Required,Section\r\nHow did you hear about Kerala?,Single choice,Friends; Social media; Travel agent; Others,Yes,Your trip\r\nWhat did you enjoy most?,Multiple choice,Beaches; Backwaters; Food; Culture; Others,No,Your trip\r\nRank these places,Ranking,Munnar; Kovalam; Alappuzha,No,Your trip\r\nHow many days did you stay?,Number,,No,About you\r\nAny suggestions?,Description,,No,About you\r\n';
-  return { readFile, parseText, parseLines, parseRows, csvRows, docxLines, TEMPLATE };
+  return { readFile, pdfLines, parseText, parseLines, parseRows, csvRows, docxLines, TEMPLATE };
 });

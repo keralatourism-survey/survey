@@ -43,6 +43,10 @@ test('reads numbered text with lettered, bulleted and tick-box options', () => {
   assert.deepEqual(brief(r), [['single', 'How was your stay?', 'Good|Poor'], ['multi', 'What did you try?', 'Boating'], ['single', 'Did you use a guide?', 'Yes|No'], ['number', 'Number of days', ''], ['text', 'Tell us more', ''], ['text', 'Name', ''], ['number', 'Age', ''], ['single', 'Sex', 'Male|Female']]);
   const q = r.items.map(x => x.q); assert.ok(q[0].required && q[1].other && q[5].pii); assert.equal(q[3].showIf.o, q[2].options[0].id); assert.match(q[5].section, /about you/i);
 });
+test('attaches M/F from the line below to the Sex question', () => {
+  const r = I.parseLines([{ t: '1. Any suggestions?' }, { t: '' }, { t: 'PERSONAL DETAILS', bold: true }, { t: 'Name:\tSex:\tAge:', bold: true }, { t: 'M/F', bold: true }, { t: 'City:', bold: true }], '');
+  assert.deepEqual(brief(r).slice(1), [['text', 'Name', ''], ['single', 'Sex', 'Male|Female'], ['number', 'Age', ''], ['text', 'City', '']]); assert.equal(r.items[4].q.section, '');
+});
 test('reads the spreadsheet template, and refuses text without questions', () => {
   assert.deepEqual(brief(I.parseRows(I.csvRows(I.TEMPLATE.slice(1)), '')).map(x => x[0]), ['single', 'multi', 'rank', 'number', 'text']);
   assert.throws(() => I.parseText('Just a note.', ''), /No questions/);
@@ -50,4 +54,11 @@ test('reads the spreadsheet template, and refuses text without questions', () =>
 test('an imported survey is valid', () => {
   const s = setup(), r = I.parseText('1. Pick one\n☐ A\n☐ B\n2. Rank these\n☐ X\n☐ Y', ''), d = s.admin.create({ title: r.title, questions: r.items.map(x => x.q) });
   assert.equal(s.admin.setStatus(d.id, 'active').status, 'active'); assert.equal(d.questions[1].type, 'rank');
+});
+
+test('rebuilds questions from the position of text in a PDF', () => {
+  const it = (s, x, y, w = s.length * 5) => ({ s, x, y, w, h: 10 }), head = { ...it('Beach survey', 200, 780), h: 16 };
+  const r = I.parseLines(I.pdfLines([{ items: [head, it('1. Having spent a few days on the beaches of Kerala, would you say your visit', 70, 740, 460), it('has been', 70, 727), it('☐', 90, 712, 8), it('Good', 100, 712), it('☐', 250, 712, 8), it('Poor', 260, 712), it('2. Any suggestions?', 70, 680), it('Page 1 of 1', 280, 30)] }]), '');
+  assert.equal(r.title, 'Beach survey'); assert.deepEqual(r.unused, []);
+  assert.deepEqual(brief(r), [['single', 'Having spent a few days on the beaches of Kerala, would you say your visit has been', 'Good|Poor'], ['text', 'Any suggestions?', '']]);
 });
